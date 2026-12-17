@@ -21,12 +21,31 @@
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             object-fit: cover; z-index: 2; pointer-events: none;
         }
+        /* マーカー表示ボタン（左上） */
         #show-marker-btn {
             position: absolute; top: 20px; left: 20px; z-index: 10;
             background: rgba(40, 40, 40, 0.85); border: 1px solid #888;
-            color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px;
+            color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 12px;
             cursor: pointer;
         }
+        /* 位置固定（フリーズ）ボタン（右上・最重要） */
+        #lock-btn {
+            position: absolute; top: 20px; right: 20px; z-index: 10;
+            background: rgba(0, 122, 255, 0.85); border: 2px solid #fff;
+            color: #fff; padding: 10px 18px; border-radius: 25px; font-size: 14px;
+            font-weight: bold; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+            transition: all 0.2s;
+        }
+        #lock-btn.locked {
+            background: #ff3b30; border-color: #ffcc00;
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(255, 59, 48, 0.7); }
+            70% { box-shadow: 0 0 0 12px rgba(255, 59, 48, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(255, 59, 48, 0); }
+        }
+        /* ステータスバー */
         #status-bar {
             position: absolute; bottom: 205px; left: 4%; width: 92%;
             background: rgba(0, 0, 0, 0.85); border: 2px solid #ff4444;
@@ -34,7 +53,7 @@
             text-align: center; font-weight: bold; font-size: 13px; z-index: 10;
             transition: all 0.2s ease;
         }
-        /* 操作パネル（原点設定と穴設定の2ブロック構成） */
+        /* 操作パネル */
         #ui-panel {
             position: absolute; bottom: 10px; left: 3%; width: 94%;
             background: rgba(15, 15, 15, 0.92); backdrop-filter: blur(8px);
@@ -47,17 +66,14 @@
         }
         .title-origin { color: #00d2ff; }
         .title-hole { color: #00ff66; }
-        .input-row {
-            display: flex; gap: 8px; margin-bottom: 3px;
-        }
-        .input-group {
-            display: flex; flex: 1; justify-content: space-between; align-items: center;
-        }
+        .input-row { display: flex; gap: 8px; margin-bottom: 3px; }
+        .input-group { display: flex; flex: 1; justify-content: space-between; align-items: center; }
         .input-group label { color: #bbb; }
         .input-group input {
             width: 58px; background: #2a2a2a; border: 1px solid #555;
             color: #fff; padding: 2px 4px; border-radius: 4px; text-align: right; font-size: 12px; font-weight: bold;
         }
+        /* スタート画面 */
         #start-overlay {
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             background: #121212; display: flex; flex-direction: column;
@@ -65,8 +81,7 @@
         }
         .btn {
             padding: 16px 28px; font-size: 16px; font-weight: bold; color: #fff;
-            border: none; border-radius: 30px; cursor: pointer; width: 100%; max-width: 320px;
-            margin-top: 10px;
+            border: none; border-radius: 30px; cursor: pointer; width: 100%; max-width: 320px; margin-top: 10px;
         }
         #start-btn { background: #007aff; }
         #camera-select {
@@ -104,11 +119,12 @@
     <canvas id="canvas"></canvas>
 
     <button id="show-marker-btn" onclick="openMarkerModal()">マーカー確認</button>
+    <!-- 位置固定（LOCK）ボタン -->
+    <button id="lock-btn" onclick="toggleLock()">位置を固定 (LOCK)</button>
+    
     <div id="status-bar">準備中...</div>
 
-    <!-- 設定操作パネル -->
     <div id="ui-panel">
-        <!-- 基準原点設定 (QR中心からの距離) -->
         <div class="section-title title-origin">
             <span>① 基準原点 (QR中心 → 原点0,0)</span>
             <span style="font-size:10px; color:#888;">マーカー実寸: <input type="number" id="markerSize" value="50.0" style="width:42px; background:#222; color:#fff; border:1px solid #444; text-align:right;">mm</span>
@@ -124,7 +140,6 @@
             </div>
         </div>
 
-        <!-- 穴位置設定 (基準原点からの距離) -->
         <div class="section-title title-hole">
             <span>② 穴あけ位置 (基準原点からの距離)</span>
             <span style="font-size:10px; color:#888;">穴径: <input type="number" id="drillDia" value="5.0" style="width:40px; background:#222; color:#00ffcc; border:1px solid #444; text-align:right;">mm</span>
@@ -150,6 +165,7 @@
     const startOverlay = document.getElementById('start-overlay');
     const cameraSelect = document.getElementById('camera-select');
     const markerModal = document.getElementById('marker-modal');
+    const lockBtn = document.getElementById('lock-btn');
 
     const processCanvas = document.createElement('canvas');
     const processCtx = processCanvas.getContext('2d');
@@ -158,7 +174,9 @@
 
     let isProcessing = false;
     let lastCorners = null;
+    let smoothedCorners = null; // 平滑化された座標
     let scaleRatio = 1.0;
+    let isLocked = false;       // 位置固定フラグ
 
     window.addEventListener('DOMContentLoaded', async () => {
         statusBar.innerText = "カメラ選択を待機中...";
@@ -230,7 +248,28 @@
         }
     }
 
+    // ロック機能の切り替え
+    function toggleLock() {
+        if (!smoothedCorners && !isLocked) {
+            alert("マーカーを認識してから固定してください");
+            return;
+        }
+        isLocked = !isLocked;
+        if (isLocked) {
+            lockBtn.innerText = "固定解除 (UNLOCK)";
+            lockBtn.classList.add("locked");
+            statusBar.innerText = "【固定中】位置が完全固定されました（ポンチ可能）";
+            statusBar.style.color = "#00ff66";
+            statusBar.style.borderColor = "#00ff66";
+        } else {
+            lockBtn.innerText = "位置を固定 (LOCK)";
+            lockBtn.classList.remove("locked");
+        }
+    }
+
+    // マーカー検出＆適応型スムージング処理
     function detectMarkerTask() {
+        if (isLocked) return; // ロック中は検出処理をスキップしてブレをゼロにする
         if (isProcessing || video.readyState < video.HAVE_CURRENT_DATA) return;
         isProcessing = true;
 
@@ -243,14 +282,37 @@
             });
 
             if (code && code.location) {
-                lastCorners = [
+                const rawCorners = [
                     { x: code.location.topLeftCorner.x * scaleRatio, y: code.location.topLeftCorner.y * scaleRatio },
                     { x: code.location.topRightCorner.x * scaleRatio, y: code.location.topRightCorner.y * scaleRatio },
                     { x: code.location.bottomRightCorner.x * scaleRatio, y: code.location.bottomRightCorner.y * scaleRatio },
                     { x: code.location.bottomLeftCorner.x * scaleRatio, y: code.location.bottomLeftCorner.y * scaleRatio }
                 ];
+
+                // 適応型ローパスフィルタ（ジッター除去フィルター）
+                if (!smoothedCorners) {
+                    smoothedCorners = rawCorners.map(c => ({ x: c.x, y: c.y }));
+                } else {
+                    for (let i = 0; i < 4; i++) {
+                        const dx = rawCorners[i].x - smoothedCorners[i].x;
+                        const dy = rawCorners[i].y - smoothedCorners[i].y;
+                        const dist = Math.hypot(dx, dy);
+
+                        // 微小な揺動（3px未満）は強力にカット、大きく動いたときは素早く追従
+                        let alpha = 0.25;
+                        if (dist < 3.0) alpha = 0.08; // ほぼ静止時はガチガチに平滑化
+                        else if (dist > 15.0) alpha = 0.75; // 手ブレ以上の大きな移動
+
+                        smoothedCorners[i].x += dx * alpha;
+                        smoothedCorners[i].y += dy * alpha;
+                    }
+                }
+                lastCorners = smoothedCorners;
             } else {
-                lastCorners = null;
+                if (!isLocked) {
+                    // ロック中でなければ見失った時にクリア
+                    // lastCorners = null;
+                }
             }
         } catch (e) {
             console.error(e);
@@ -265,9 +327,11 @@
         if (lastCorners) {
             processMarker(lastCorners);
         } else {
-            statusBar.innerText = "マーカーが見つかりません";
-            statusBar.style.color = "#ff4444";
-            statusBar.style.borderColor = "#ff4444";
+            if (!isLocked) {
+                statusBar.innerText = "マーカーが見つかりません";
+                statusBar.style.color = "#ff4444";
+                statusBar.style.borderColor = "#ff4444";
+            }
         }
 
         requestAnimationFrame(renderLoop);
@@ -275,22 +339,17 @@
 
     function processMarker(corners) {
         const markerSizeMm = parseFloat(document.getElementById('markerSize').value) || 50.0;
-        
-        // ① 原点オフセット（QR中心から）
         const originXMm = parseFloat(document.getElementById('originX').value) || 0.0;
         const originYMm = parseFloat(document.getElementById('originY').value) || 0.0;
-
-        // ② 穴オフセット（原点から）
         const holeRelXMm = parseFloat(document.getElementById('holeX').value) || 0.0;
         const holeRelYMm = parseFloat(document.getElementById('holeY').value) || 0.0;
         const drillDiaMm = parseFloat(document.getElementById('drillDia').value) || 5.0;
 
-        // QR中心基準の「穴の絶対座標」を合算
         const totalHoleXMm = originXMm + holeRelXMm;
         const totalHoleYMm = originYMm + holeRelYMm;
 
-        // 黄色いQR枠線
-        ctx.strokeStyle = "rgba(255, 235, 59, 0.9)";
+        // マーカー枠線（固定時はシアン色に変化）
+        ctx.strokeStyle = isLocked ? "rgba(0, 255, 255, 0.9)" : "rgba(255, 235, 59, 0.9)";
         ctx.lineWidth = 4;
         ctx.beginPath();
         for (let i = 0; i < 4; i++) ctx.lineTo(corners[i].x, corners[i].y);
@@ -310,70 +369,49 @@
         // ホモグラフィ変換
         const half = markerSizeMm / 2.0;
         const srcPoints = [
-            { x: -half, y:  half },
-            { x:  half, y:  half },
-            { x:  half, y: -half },
-            { x: -half, y: -half }
+            { x: -half, y:  half }, { x:  half, y:  half },
+            { x:  half, y: -half }, { x: -half, y: -half }
         ];
 
         const H = getHomography(srcPoints, corners);
 
-        // 各座標をスクリーンへ投影
         const originScreen = applyHomography(H, originXMm, -originYMm);
         const holeScreen = applyHomography(H, totalHoleXMm, -totalHoleYMm);
         const holeEdgeScreen = applyHomography(H, totalHoleXMm + (drillDiaMm / 2.0), -totalHoleYMm);
         const radiusPx = Math.hypot(holeEdgeScreen.x - holeScreen.x, holeEdgeScreen.y - holeScreen.y);
 
         const guideColor = isPerpendicular ? "#00ff66" : "#ff3333";
-        statusBar.innerText = isPerpendicular ? "【OK】垂直: ポンチ位置確定" : "【警告】斜め: 正面からかざしてください";
-        statusBar.style.color = guideColor;
-        statusBar.style.borderColor = guideColor;
+        if (!isLocked) {
+            statusBar.innerText = isPerpendicular ? "【OK】垂直: ポンチ位置確定" : "【警告】斜め: 正面からかざしてください";
+            statusBar.style.color = guideColor;
+            statusBar.style.borderColor = guideColor;
+        }
 
-        // 1. 基準原点（青色の「⨁」マークと文字）を描画
         drawOriginMarker(originScreen.x, originScreen.y);
-
-        // 2. 原点と穴を結ぶ寸法補助線（水色の点線）を描画
         drawGuideLine(originScreen.x, originScreen.y, holeScreen.x, holeScreen.y);
-
-        // 3. 穴あけ位置ターゲット（緑または赤）を描画
         drawCrosshair(holeScreen.x, holeScreen.y, radiusPx, guideColor);
     }
 
-    // 基準原点の描画（青色）
     function drawOriginMarker(x, y) {
-        ctx.strokeStyle = "#00d2ff";
-        ctx.fillStyle = "#00d2ff";
-        ctx.lineWidth = 2;
-
-        // 丸と十字
-        ctx.beginPath();
-        ctx.arc(x, y, 6, 0, 2 * Math.PI);
-        ctx.stroke();
-
+        ctx.strokeStyle = "#00d2ff"; ctx.fillStyle = "#00d2ff"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, 6, 0, 2 * Math.PI); ctx.stroke();
         const len = 12;
         ctx.beginPath();
         ctx.moveTo(x - len, y); ctx.lineTo(x + len, y);
         ctx.moveTo(x, y - len); ctx.lineTo(x, y + len);
         ctx.stroke();
-
         ctx.font = "bold 11px sans-serif";
         ctx.fillText("原点 (0,0)", x + 10, y - 8);
     }
 
-    // 原点から穴への寸法補助線
     function drawGuideLine(x1, y1, x2, y2) {
         ctx.save();
-        ctx.strokeStyle = "rgba(0, 210, 255, 0.5)";
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 4]); // 点線
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
-        ctx.stroke();
+        ctx.strokeStyle = "rgba(0, 210, 255, 0.5)"; ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
         ctx.restore();
     }
 
-    // 穴あけターゲットの描画
     function drawCrosshair(x, y, radius, color) {
         ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(x, y, Math.max(radius, 4), 0, 2 * Math.PI); ctx.stroke();
