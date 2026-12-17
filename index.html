@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>高精度AR穴あけ位置ガイド</title>
-    <!-- 実績No.1 超高速・高認識率 QRエンジン (CDN) -->
     <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
     <style>
         * { box-sizing: border-box; user-select: none; }
@@ -22,35 +21,43 @@
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             object-fit: cover; z-index: 2; pointer-events: none;
         }
-        /* マーカー表示ボタン */
         #show-marker-btn {
             position: absolute; top: 20px; left: 20px; z-index: 10;
             background: rgba(40, 40, 40, 0.85); border: 1px solid #888;
             color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px;
             cursor: pointer;
         }
-        /* ステータスバー（画面下部・ノッチ完全回避） */
         #status-bar {
-            position: absolute; bottom: 155px; left: 4%; width: 92%;
+            position: absolute; bottom: 205px; left: 4%; width: 92%;
             background: rgba(0, 0, 0, 0.85); border: 2px solid #ff4444;
-            color: #ff4444; padding: 10px; border-radius: 8px;
-            text-align: center; font-weight: bold; font-size: 14px; z-index: 10;
+            color: #ff4444; padding: 8px; border-radius: 8px;
+            text-align: center; font-weight: bold; font-size: 13px; z-index: 10;
             transition: all 0.2s ease;
         }
-        /* 操作パネル */
+        /* 操作パネル（原点設定と穴設定の2ブロック構成） */
         #ui-panel {
-            position: absolute; bottom: 15px; left: 4%; width: 92%;
-            background: rgba(15, 15, 15, 0.9); backdrop-filter: blur(8px);
+            position: absolute; bottom: 10px; left: 3%; width: 94%;
+            background: rgba(15, 15, 15, 0.92); backdrop-filter: blur(8px);
             border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 12px;
-            padding: 8px 12px; font-size: 12px; z-index: 10;
+            padding: 8px 12px; font-size: 11px; z-index: 10;
         }
-        .input-group { display: flex; justify-content: space-between; margin-bottom: 4px; align-items: center; }
-        .input-group label { flex: 1; color: #ddd; }
+        .section-title {
+            font-size: 11px; font-weight: bold; margin: 4px 0 2px 0;
+            display: flex; justify-content: space-between;
+        }
+        .title-origin { color: #00d2ff; }
+        .title-hole { color: #00ff66; }
+        .input-row {
+            display: flex; gap: 8px; margin-bottom: 3px;
+        }
+        .input-group {
+            display: flex; flex: 1; justify-content: space-between; align-items: center;
+        }
+        .input-group label { color: #bbb; }
         .input-group input {
-            width: 75px; background: #2a2a2a; border: 1px solid #666;
-            color: #00ffcc; padding: 3px; border-radius: 4px; text-align: right; font-size: 13px; font-weight: bold;
+            width: 58px; background: #2a2a2a; border: 1px solid #555;
+            color: #fff; padding: 2px 4px; border-radius: 4px; text-align: right; font-size: 12px; font-weight: bold;
         }
-        /* スタート画面 */
         #start-overlay {
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             background: #121212; display: flex; flex-direction: column;
@@ -66,7 +73,6 @@
             width: 100%; max-width: 320px; padding: 12px; background: #222;
             color: #fff; border: 1px solid #555; border-radius: 8px; font-size: 14px; margin-bottom: 15px;
         }
-        /* マーカーポップアップモーダル */
         #marker-modal {
             display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             background: rgba(0, 0, 0, 0.95); z-index: 100;
@@ -78,19 +84,17 @@
 
 <div id="container">
     <div id="start-overlay">
-        <h3 style="margin-bottom: 10px;">AR穴あけガイド (高感度版)</h3>
+        <h3 style="margin-bottom: 10px;">AR穴あけガイド</h3>
         <p style="color: #aaa; font-size: 12px; margin-bottom: 15px;">カメラを選択して開始してください</p>
         <select id="camera-select"><option value="">カメラを読み込み中...</option></select>
         <button id="start-btn" class="btn" onclick="startSelectedCamera()">カメラを起動</button>
         <button class="btn" style="background:#444; margin-top: 15px;" onclick="openMarkerModal()">印刷・表示用マーカーを見る</button>
     </div>
 
-    <!-- マーカー表示モーダル -->
     <div id="marker-modal">
         <h4 style="margin: 0 0 10px 0;">基準マーカー（QRコード）</h4>
-        <p style="color: #aaa; font-size: 11px; margin-bottom: 15px;">PC画面に表示するか、印刷して貼り付けてください</p>
+        <p style="color: #aaa; font-size: 11px; margin-bottom: 15px;">PC画面に表示するか、印刷してご使用ください</p>
         <div id="marker-container" style="background: white; padding: 15px; border-radius: 8px;">
-            <!-- 高コントラスト基準QR (SVG) -->
             <img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=DRILL-GUIDE-ORIGIN" width="200" height="200" alt="QR Marker">
         </div>
         <button class="btn" style="background:#555; margin-top:20px; width:150px;" onclick="closeMarkerModal()">閉じる</button>
@@ -102,22 +106,38 @@
     <button id="show-marker-btn" onclick="openMarkerModal()">マーカー確認</button>
     <div id="status-bar">準備中...</div>
 
+    <!-- 設定操作パネル -->
     <div id="ui-panel">
-        <div class="input-group">
-            <label>マーカー実寸 (mm):</label>
-            <input type="number" id="markerSize" value="50.0" step="0.1">
+        <!-- 基準原点設定 (QR中心からの距離) -->
+        <div class="section-title title-origin">
+            <span>① 基準原点 (QR中心 → 原点0,0)</span>
+            <span style="font-size:10px; color:#888;">マーカー実寸: <input type="number" id="markerSize" value="50.0" style="width:42px; background:#222; color:#fff; border:1px solid #444; text-align:right;">mm</span>
         </div>
-        <div class="input-group">
-            <label>穴位置 X (右方向 mm):</label>
-            <input type="number" id="holeX" value="80.0" step="0.5">
+        <div class="input-row">
+            <div class="input-group">
+                <label>原点 X:</label>
+                <input type="number" id="originX" value="60.0" step="0.5">
+            </div>
+            <div class="input-group">
+                <label>原点 Y:</label>
+                <input type="number" id="originY" value="0.0" step="0.5">
+            </div>
         </div>
-        <div class="input-group">
-            <label>穴位置 Y (上方向 mm):</label>
-            <input type="number" id="holeY" value="50.0" step="0.5">
+
+        <!-- 穴位置設定 (基準原点からの距離) -->
+        <div class="section-title title-hole">
+            <span>② 穴あけ位置 (基準原点からの距離)</span>
+            <span style="font-size:10px; color:#888;">穴径: <input type="number" id="drillDia" value="5.0" style="width:40px; background:#222; color:#00ffcc; border:1px solid #444; text-align:right;">mm</span>
         </div>
-        <div class="input-group">
-            <label>ドリル穴径 (mm):</label>
-            <input type="number" id="drillDia" value="5.0" step="0.5">
+        <div class="input-row">
+            <div class="input-group">
+                <label>穴 X:</label>
+                <input type="number" id="holeX" value="40.0" step="0.5">
+            </div>
+            <div class="input-group">
+                <label>穴 Y:</label>
+                <input type="number" id="holeY" value="50.0" step="0.5">
+            </div>
         </div>
     </div>
 </div>
@@ -131,7 +151,6 @@
     const cameraSelect = document.getElementById('camera-select');
     const markerModal = document.getElementById('marker-modal');
 
-    // 解析用オフスクリーンキャンバス
     const processCanvas = document.createElement('canvas');
     const processCtx = processCanvas.getContext('2d');
     const PROCESS_WIDTH = 640;
@@ -143,7 +162,6 @@
 
     window.addEventListener('DOMContentLoaded', async () => {
         statusBar.innerText = "カメラ選択を待機中...";
-
         try {
             const tempStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
             tempStream.getTracks().forEach(t => t.stop());
@@ -199,8 +217,7 @@
                     statusBar.style.color = "#ff4444";
                     statusBar.style.borderColor = "#ff4444";
 
-                    // 超高速認識ループ開始
-                    setInterval(detectMarkerTask, 50); // 毎秒20回スキャン
+                    setInterval(detectMarkerTask, 50);
                     requestAnimationFrame(renderLoop);
                 } else {
                     setTimeout(checkReady, 50);
@@ -213,7 +230,6 @@
         }
     }
 
-    // jsQRエンジンによる超高精度マーカー検出
     function detectMarkerTask() {
         if (isProcessing || video.readyState < video.HAVE_CURRENT_DATA) return;
         isProcessing = true;
@@ -222,13 +238,11 @@
             processCtx.drawImage(video, 0, 0, PROCESS_WIDTH, processHeight);
             const imageData = processCtx.getImageData(0, 0, PROCESS_WIDTH, processHeight);
 
-            // jsQRスキャン実行
             const code = jsQR(imageData.data, imageData.width, imageData.height, {
                 inversionAttempts: "dontInvert"
             });
 
             if (code && code.location) {
-                // 4つの頂点（TopLeft, TopRight, BottomRight, BottomLeft）を原寸スケールに復元
                 lastCorners = [
                     { x: code.location.topLeftCorner.x * scaleRatio, y: code.location.topLeftCorner.y * scaleRatio },
                     { x: code.location.topRightCorner.x * scaleRatio, y: code.location.topRightCorner.y * scaleRatio },
@@ -245,7 +259,6 @@
         }
     }
 
-    // 描画ループ
     function renderLoop() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -260,16 +273,25 @@
         requestAnimationFrame(renderLoop);
     }
 
-    // 穴位置の投影・ガイド表示
     function processMarker(corners) {
         const markerSizeMm = parseFloat(document.getElementById('markerSize').value) || 50.0;
-        const holeXMm = parseFloat(document.getElementById('holeX').value) || 0.0;
-        const holeYMm = parseFloat(document.getElementById('holeY').value) || 0.0;
+        
+        // ① 原点オフセット（QR中心から）
+        const originXMm = parseFloat(document.getElementById('originX').value) || 0.0;
+        const originYMm = parseFloat(document.getElementById('originY').value) || 0.0;
+
+        // ② 穴オフセット（原点から）
+        const holeRelXMm = parseFloat(document.getElementById('holeX').value) || 0.0;
+        const holeRelYMm = parseFloat(document.getElementById('holeY').value) || 0.0;
         const drillDiaMm = parseFloat(document.getElementById('drillDia').value) || 5.0;
 
-        // 黄色い吸着枠線
+        // QR中心基準の「穴の絶対座標」を合算
+        const totalHoleXMm = originXMm + holeRelXMm;
+        const totalHoleYMm = originYMm + holeRelYMm;
+
+        // 黄色いQR枠線
         ctx.strokeStyle = "rgba(255, 235, 59, 0.9)";
-        ctx.lineWidth = 5;
+        ctx.lineWidth = 4;
         ctx.beginPath();
         for (let i = 0; i < 4; i++) ctx.lineTo(corners[i].x, corners[i].y);
         ctx.closePath();
@@ -285,18 +307,21 @@
         const ratioY = Math.min(dLeft, dRight) / Math.max(dLeft, dRight);
         const isPerpendicular = (ratioX > 0.90 && ratioY > 0.90);
 
-        // 座標変換（ホモグラフィ）
+        // ホモグラフィ変換
         const half = markerSizeMm / 2.0;
         const srcPoints = [
-            { x: -half, y:  half }, // 左上
-            { x:  half, y:  half }, // 右上
-            { x:  half, y: -half }, // 右下
-            { x: -half, y: -half }  // 左下
+            { x: -half, y:  half },
+            { x:  half, y:  half },
+            { x:  half, y: -half },
+            { x: -half, y: -half }
         ];
 
         const H = getHomography(srcPoints, corners);
-        const holeScreen = applyHomography(H, holeXMm, -holeYMm);
-        const holeEdgeScreen = applyHomography(H, holeXMm + (drillDiaMm / 2.0), -holeYMm);
+
+        // 各座標をスクリーンへ投影
+        const originScreen = applyHomography(H, originXMm, -originYMm);
+        const holeScreen = applyHomography(H, totalHoleXMm, -totalHoleYMm);
+        const holeEdgeScreen = applyHomography(H, totalHoleXMm + (drillDiaMm / 2.0), -totalHoleYMm);
         const radiusPx = Math.hypot(holeEdgeScreen.x - holeScreen.x, holeEdgeScreen.y - holeScreen.y);
 
         const guideColor = isPerpendicular ? "#00ff66" : "#ff3333";
@@ -304,9 +329,51 @@
         statusBar.style.color = guideColor;
         statusBar.style.borderColor = guideColor;
 
+        // 1. 基準原点（青色の「⨁」マークと文字）を描画
+        drawOriginMarker(originScreen.x, originScreen.y);
+
+        // 2. 原点と穴を結ぶ寸法補助線（水色の点線）を描画
+        drawGuideLine(originScreen.x, originScreen.y, holeScreen.x, holeScreen.y);
+
+        // 3. 穴あけ位置ターゲット（緑または赤）を描画
         drawCrosshair(holeScreen.x, holeScreen.y, radiusPx, guideColor);
     }
 
+    // 基準原点の描画（青色）
+    function drawOriginMarker(x, y) {
+        ctx.strokeStyle = "#00d2ff";
+        ctx.fillStyle = "#00d2ff";
+        ctx.lineWidth = 2;
+
+        // 丸と十字
+        ctx.beginPath();
+        ctx.arc(x, y, 6, 0, 2 * Math.PI);
+        ctx.stroke();
+
+        const len = 12;
+        ctx.beginPath();
+        ctx.moveTo(x - len, y); ctx.lineTo(x + len, y);
+        ctx.moveTo(x, y - len); ctx.lineTo(x, y + len);
+        ctx.stroke();
+
+        ctx.font = "bold 11px sans-serif";
+        ctx.fillText("原点 (0,0)", x + 10, y - 8);
+    }
+
+    // 原点から穴への寸法補助線
+    function drawGuideLine(x1, y1, x2, y2) {
+        ctx.save();
+        ctx.strokeStyle = "rgba(0, 210, 255, 0.5)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 4]); // 点線
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // 穴あけターゲットの描画
     function drawCrosshair(x, y, radius, color) {
         ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(x, y, Math.max(radius, 4), 0, 2 * Math.PI); ctx.stroke();
@@ -321,7 +388,6 @@
     function openMarkerModal() { markerModal.style.display = 'flex'; }
     function closeMarkerModal() { markerModal.style.display = 'none'; }
 
-    // 数学関数（ホモグラフィ行列）
     function getHomography(src, dst) {
         let A = [];
         for (let i = 0; i < 4; i++) {
