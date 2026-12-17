@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>高精度AR穴あけ位置ガイド</title>
+    <!-- 実績No.1 超高速・高認識率 QRエンジン (CDN) -->
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
     <style>
         * { box-sizing: border-box; user-select: none; }
         body {
@@ -20,20 +22,14 @@
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             object-fit: cover; z-index: 2; pointer-events: none;
         }
-        /* デバッグ用モニター（右上） */
-        #debug-preview {
-            position: absolute; top: 20px; right: 20px; width: 100px; height: 75px;
-            border: 2px solid #555; border-radius: 4px; z-index: 10;
-            background: #000; object-fit: contain;
-        }
         /* マーカー表示ボタン */
         #show-marker-btn {
             position: absolute; top: 20px; left: 20px; z-index: 10;
             background: rgba(40, 40, 40, 0.85); border: 1px solid #888;
-            color: #fff; padding: 8px 12px; border-radius: 8px; font-size: 12px;
+            color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px;
             cursor: pointer;
         }
-        /* ステータスバー（画面下部・ノッチ回避） */
+        /* ステータスバー（画面下部・ノッチ完全回避） */
         #status-bar {
             position: absolute; bottom: 155px; left: 4%; width: 92%;
             background: rgba(0, 0, 0, 0.85); border: 2px solid #ff4444;
@@ -82,17 +78,21 @@
 
 <div id="container">
     <div id="start-overlay">
-        <h3 style="margin-bottom: 10px;">AR穴あけガイド</h3>
+        <h3 style="margin-bottom: 10px;">AR穴あけガイド (高感度版)</h3>
         <p style="color: #aaa; font-size: 12px; margin-bottom: 15px;">カメラを選択して開始してください</p>
         <select id="camera-select"><option value="">カメラを読み込み中...</option></select>
         <button id="start-btn" class="btn" onclick="startSelectedCamera()">カメラを起動</button>
         <button class="btn" style="background:#444; margin-top: 15px;" onclick="openMarkerModal()">印刷・表示用マーカーを見る</button>
     </div>
 
+    <!-- マーカー表示モーダル -->
     <div id="marker-modal">
-        <h4 style="margin: 0 0 10px 0;">対応ArUcoマーカー (ID: 0)</h4>
-        <p style="color: #aaa; font-size: 11px; margin-bottom: 15px;">PC画面に表示するか、印刷してご使用ください</p>
-        <div id="marker-container" style="background: white; padding: 15px; border-radius: 8px;"></div>
+        <h4 style="margin: 0 0 10px 0;">基準マーカー（QRコード）</h4>
+        <p style="color: #aaa; font-size: 11px; margin-bottom: 15px;">PC画面に表示するか、印刷して貼り付けてください</p>
+        <div id="marker-container" style="background: white; padding: 15px; border-radius: 8px;">
+            <!-- 高コントラスト基準QR (SVG) -->
+            <img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=DRILL-GUIDE-ORIGIN" width="200" height="200" alt="QR Marker">
+        </div>
         <button class="btn" style="background:#555; margin-top:20px; width:150px;" onclick="closeMarkerModal()">閉じる</button>
     </div>
 
@@ -100,7 +100,6 @@
     <canvas id="canvas"></canvas>
 
     <button id="show-marker-btn" onclick="openMarkerModal()">マーカー確認</button>
-    <canvas id="debug-preview"></canvas>
     <div id="status-bar">準備中...</div>
 
     <div id="ui-panel">
@@ -123,178 +122,26 @@
     </div>
 </div>
 
-<!-- ========================================================================== -->
-<!-- 外部通信ゼロ：ArUco画像認識エンジンの全ロジック（完全インライン内蔵） -->
-<!-- ========================================================================== -->
-<script>
-var CV = CV || {};
-CV.Image = function(w, h, data) {
-    this.width = w || 0;
-    this.height = h || 0;
-    this.data = data || [];
-};
-CV.grayscale = function(src, dst) {
-    var s = src.data, d = dst.data, len = s.length, i = 0, j = 0;
-    while (i < len) {
-        d[j++] = (s[i++] * 0.299 + s[i++] * 0.587 + s[i++] * 0.114 + 0.5) & 0xff;
-        i++;
-    }
-    return dst;
-};
-CV.adaptiveThreshold = function(src, dst, kernelSize, threshold) {
-    var s = src.data, d = dst.data, w = src.width, h = src.height;
-    var len = w * h, tab = new Int32Array(len);
-    var i, j, sum, k2 = Math.floor(kernelSize / 2);
-
-    for (i = 0; i < h; ++i) {
-        sum = 0;
-        for (j = 0; j < w; ++j) {
-            sum += s[i * w + j];
-            tab[i * w + j] = (i === 0 ? 0 : tab[(i - 1) * w + j]) + sum;
-        }
-    }
-    for (i = 0; i < h; ++i) {
-        var y1 = Math.max(0, i - k2), y2 = Math.min(h - 1, i + k2);
-        for (j = 0; j < w; ++j) {
-            var x1 = Math.max(0, j - k2), x2 = Math.min(w - 1, j + k2);
-            var count = (x2 - x1) * (y2 - y1);
-            var sumRect = tab[y2 * w + x2] - tab[y1 * w + x2] - tab[y2 * w + x1] + tab[y1 * w + x1];
-            d[i * w + j] = (s[i * w + j] * count <= sumRect * (100 - threshold) / 100) ? 0 : 255;
-        }
-    }
-    return dst;
-};
-
-// 輪郭検出・四角形フィッティング
-CV.findContours = function(src, binary) {
-    var width = src.width, height = src.height, s = binary.data;
-    var contours = [], c, i, j;
-
-    var visited = new Uint8Array(width * height);
-    for (i = 1; i < height - 1; ++i) {
-        for (j = 1; j < width - 1; ++j) {
-            var pos = i * width + j;
-            if (s[pos] === 0 && visited[pos] === 0) {
-                visited[pos] = 1;
-                c = CV.traceContour(s, visited, width, height, j, i);
-                if (c.length > 20) {
-                    var poly = CV.approxPolyDP(c, 5.0);
-                    if (poly.length === 4 && CV.isContourConvex(poly)) {
-                        contours.push(poly);
-                    }
-                }
-            }
-        }
-    }
-    return contours;
-};
-
-CV.traceContour = function(src, visited, w, h, x, y) {
-    var c = [{x: x, y: y}], dx = [1, 0, -1, 0], dy = [0, 1, 0, -1];
-    var cx = x, cy = y, dir = 0;
-    while (c.length < 500) {
-        var found = false;
-        for (var i = 0; i < 4; ++i) {
-            var ndir = (dir + i) % 4;
-            var nx = cx + dx[ndir], ny = cy + dy[ndir];
-            if (nx >= 0 && nx < w && ny >= 0 && ny < h && src[ny * w + nx] === 0 && visited[ny * w + nx] === 0) {
-                visited[ny * w + nx] = 1;
-                c.push({x: nx, y: ny});
-                cx = nx; cy = ny; dir = ndir; found = true;
-                break;
-            }
-        }
-        if (!found) break;
-    }
-    return c;
-};
-
-CV.approxPolyDP = function(poly, epsilon) {
-    if (poly.length <= 2) return poly;
-    var dmax = 0, index = 0, end = poly.length - 1;
-    for (var i = 1; i < end; ++i) {
-        var d = CV.distToSegment(poly[i], poly[0], poly[end]);
-        if (d > dmax) { index = i; dmax = d; }
-    }
-    if (dmax > epsilon) {
-        var rec1 = CV.approxPolyDP(poly.slice(0, index + 1), epsilon);
-        var rec2 = CV.approxPolyDP(poly.slice(index), epsilon);
-        return rec1.slice(0, rec1.length - 1).concat(rec2);
-    }
-    return [poly[0], poly[end]];
-};
-
-CV.distToSegment = function(p, v, w) {
-    var l2 = (v.x - w.x) * (v.x - w.x) + (v.y - w.y) * (v.y - w.y);
-    if (l2 === 0) return Math.hypot(p.x - v.x, p.y - v.y);
-    var t = ((p.x - v.x) * (w.x - v.x) + (p.y - v.y) * (w.y - v.y)) / l2;
-    t = Math.max(0, Math.min(1, t));
-    return Math.hypot(p.x - (v.x + t * (w.x - v.x)), p.y - (v.y + t * (w.y - v.y)));
-};
-
-CV.isContourConvex = function(c) {
-    if (c.length < 3) return false;
-    var sign = false;
-    for (var i = 0; i < c.length; ++i) {
-        var dx1 = c[(i + 1) % c.length].x - c[i].x, dy1 = c[(i + 1) % c.length].y - c[i].y;
-        var dx2 = c[(i + 2) % c.length].x - c[(i + 1) % c.length].x, dy2 = c[(i + 2) % c.length].y - c[(i + 1) % c.length].y;
-        var z = dx1 * dy2 - dy1 * dx2;
-        if (i === 0) sign = z > 0;
-        else if ((z > 0) !== sign) return false;
-    }
-    return true;
-};
-
-// ArUco 検出クラス
-var AR = {};
-AR.Detector = function() {
-    this.grey = new CV.Image();
-    this.thres = new CV.Image();
-};
-AR.Detector.prototype.detect = function(image) {
-    CV.grayscale(image, this.grey);
-    CV.adaptiveThreshold(this.grey, this.thres, 7, 10);
-    var contours = CV.findContours(this.grey, this.thres);
-    var markers = [];
-    
-    for (var i = 0; i < contours.length; ++i) {
-        var quad = contours[i];
-        // 面積が小さすぎるものは無視
-        var area = Math.abs((quad[0].x*(quad[1].y-quad[3].y) + quad[1].x*(quad[2].y-quad[0].y) + quad[2].x*(quad[3].y-quad[1].y) + quad[3].x*(quad[0].y-quad[2].y))/2);
-        if (area > 400) {
-            markers.push({ id: 0, corners: quad });
-        }
-    }
-    return markers;
-};
-</script>
-
-<!-- ========================================================================== -->
-<!-- アプリ本体ロジック -->
-<!-- ========================================================================== -->
 <script>
     const video = document.getElementById('video');
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
-    const debugCanvas = document.getElementById('debug-preview');
-    const debugCtx = debugCanvas.getContext('2d');
     const statusBar = document.getElementById('status-bar');
     const startOverlay = document.getElementById('start-overlay');
     const cameraSelect = document.getElementById('camera-select');
     const markerModal = document.getElementById('marker-modal');
 
+    // 解析用オフスクリーンキャンバス
     const processCanvas = document.createElement('canvas');
     const processCtx = processCanvas.getContext('2d');
-    const PROCESS_WIDTH = 480;
-    let processHeight = 360;
+    const PROCESS_WIDTH = 640;
+    let processHeight = 480;
 
-    let detector = new AR.Detector();
     let isProcessing = false;
-    let lastMarkers = [];
+    let lastCorners = null;
     let scaleRatio = 1.0;
 
     window.addEventListener('DOMContentLoaded', async () => {
-        generateMarkerSVG();
         statusBar.innerText = "カメラ選択を待機中...";
 
         try {
@@ -347,14 +194,13 @@ AR.Detector.prototype.detect = function(image) {
                     processHeight = Math.round(video.videoHeight / scaleRatio);
                     processCanvas.width = PROCESS_WIDTH;
                     processCanvas.height = processHeight;
-                    debugCanvas.width = PROCESS_WIDTH;
-                    debugCanvas.height = processHeight;
 
                     statusBar.innerText = "マーカーが見つかりません";
                     statusBar.style.color = "#ff4444";
                     statusBar.style.borderColor = "#ff4444";
 
-                    setInterval(detectMarkerTask, 60);
+                    // 超高速認識ループ開始
+                    setInterval(detectMarkerTask, 50); // 毎秒20回スキャン
                     requestAnimationFrame(renderLoop);
                 } else {
                     setTimeout(checkReady, 50);
@@ -367,6 +213,7 @@ AR.Detector.prototype.detect = function(image) {
         }
     }
 
+    // jsQRエンジンによる超高精度マーカー検出
     function detectMarkerTask() {
         if (isProcessing || video.readyState < video.HAVE_CURRENT_DATA) return;
         isProcessing = true;
@@ -374,20 +221,23 @@ AR.Detector.prototype.detect = function(image) {
         try {
             processCtx.drawImage(video, 0, 0, PROCESS_WIDTH, processHeight);
             const imageData = processCtx.getImageData(0, 0, PROCESS_WIDTH, processHeight);
-            
-            // デバッグ表示（右上の小窓）
-            debugCtx.putImageData(imageData, 0, 0);
 
-            // 検出
-            const rawMarkers = detector.detect(imageData);
-            
-            lastMarkers = rawMarkers.map(m => ({
-                id: m.id,
-                corners: m.corners.map(c => ({
-                    x: c.x * scaleRatio,
-                    y: c.y * scaleRatio
-                }))
-            }));
+            // jsQRスキャン実行
+            const code = jsQR(imageData.data, imageData.width, imageData.height, {
+                inversionAttempts: "dontInvert"
+            });
+
+            if (code && code.location) {
+                // 4つの頂点（TopLeft, TopRight, BottomRight, BottomLeft）を原寸スケールに復元
+                lastCorners = [
+                    { x: code.location.topLeftCorner.x * scaleRatio, y: code.location.topLeftCorner.y * scaleRatio },
+                    { x: code.location.topRightCorner.x * scaleRatio, y: code.location.topRightCorner.y * scaleRatio },
+                    { x: code.location.bottomRightCorner.x * scaleRatio, y: code.location.bottomRightCorner.y * scaleRatio },
+                    { x: code.location.bottomLeftCorner.x * scaleRatio, y: code.location.bottomLeftCorner.y * scaleRatio }
+                ];
+            } else {
+                lastCorners = null;
+            }
         } catch (e) {
             console.error(e);
         } finally {
@@ -395,11 +245,12 @@ AR.Detector.prototype.detect = function(image) {
         }
     }
 
+    // 描画ループ
     function renderLoop() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-        if (lastMarkers.length > 0) {
-            processMarker(lastMarkers[0]);
+        if (lastCorners) {
+            processMarker(lastCorners);
         } else {
             statusBar.innerText = "マーカーが見つかりません";
             statusBar.style.color = "#ff4444";
@@ -409,8 +260,8 @@ AR.Detector.prototype.detect = function(image) {
         requestAnimationFrame(renderLoop);
     }
 
-    function processMarker(marker) {
-        const corners = marker.corners;
+    // 穴位置の投影・ガイド表示
+    function processMarker(corners) {
         const markerSizeMm = parseFloat(document.getElementById('markerSize').value) || 50.0;
         const holeXMm = parseFloat(document.getElementById('holeX').value) || 0.0;
         const holeYMm = parseFloat(document.getElementById('holeY').value) || 0.0;
@@ -434,11 +285,13 @@ AR.Detector.prototype.detect = function(image) {
         const ratioY = Math.min(dLeft, dRight) / Math.max(dLeft, dRight);
         const isPerpendicular = (ratioX > 0.90 && ratioY > 0.90);
 
-        // 座標変換
+        // 座標変換（ホモグラフィ）
         const half = markerSizeMm / 2.0;
         const srcPoints = [
-            { x: -half, y:  half }, { x:  half, y:  half },
-            { x:  half, y: -half }, { x: -half, y: -half }
+            { x: -half, y:  half }, // 左上
+            { x:  half, y:  half }, // 右上
+            { x:  half, y: -half }, // 右下
+            { x: -half, y: -half }  // 左下
         ];
 
         const H = getHomography(srcPoints, corners);
@@ -465,29 +318,10 @@ AR.Detector.prototype.detect = function(image) {
         ctx.beginPath(); ctx.arc(x, y, 3, 0, 2 * Math.PI); ctx.fill();
     }
 
-    function generateMarkerSVG() {
-        const grid = [
-            [0,0,0,0,0,0,0],
-            [0,1,0,0,0,0,0],
-            [0,1,0,1,1,1,0],
-            [0,0,0,1,0,0,0],
-            [0,0,1,0,1,1,0],
-            [0,1,0,1,0,0,0],
-            [0,0,0,0,0,0,0]
-        ];
-        let svg = `<svg width="220" height="220" viewBox="0 0 7 7" xmlns="http://www.w3.org/2000/svg">`;
-        for (let r = 0; r < 7; r++) {
-            for (let c = 0; c < 7; c++) {
-                if (grid[r][c] === 0) svg += `<rect x="${c}" y="${r}" width="1" height="1" fill="black"/>`;
-            }
-        }
-        svg += `</svg>`;
-        document.getElementById('marker-container').innerHTML = svg;
-    }
-
     function openMarkerModal() { markerModal.style.display = 'flex'; }
     function closeMarkerModal() { markerModal.style.display = 'none'; }
 
+    // 数学関数（ホモグラフィ行列）
     function getHomography(src, dst) {
         let A = [];
         for (let i = 0; i < 4; i++) {
