@@ -46,20 +46,71 @@
             100% { box-shadow: 0 0 0 0 rgba(255, 59, 48, 0); }
         }
         /* ステータスバー */
-        #status-bar {
-            position: absolute; bottom: 205px; left: 4%; width: 92%;
-            background: rgba(0, 0, 0, 0.85); border: 2px solid #ff4444;
-            color: #ff4444; padding: 8px; border-radius: 8px;
-            text-align: center; font-weight: bold; font-size: 13px; z-index: 10;
-            transition: all 0.2s ease;
-        }
-        /* 操作パネル */
-        #ui-panel {
-            position: absolute; bottom: 10px; left: 3%; width: 94%;
-            background: rgba(15, 15, 15, 0.92); backdrop-filter: blur(8px);
-            border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 12px;
-            padding: 8px 12px; font-size: 11px; z-index: 10;
-        }
+ #status-bar {
+    position: absolute;
+    top: max(12px, env(safe-area-inset-top));
+    left: 4%;
+    width: 92%;
+    background: rgba(0, 0, 0, 0.82);
+    border: 2px solid #ff4444;
+    color: #ff4444;
+    padding: 7px 9px;
+    border-radius: 8px;
+    text-align: center;
+    font-weight: bold;
+    font-size: 12px;
+    z-index: 10;
+}
+
+/* 設定パネル開閉ボタン */
+#panel-toggle {
+    position: absolute;
+    right: 4%;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    z-index: 12;
+    padding: 9px 14px;
+    color: #fff;
+    background: rgba(20, 20, 20, 0.9);
+    border: 1px solid #aaa;
+    border-radius: 8px;
+    font-size: 13px;
+}
+
+/* 設定パネル */
+#ui-panel {
+    position: absolute;
+    left: 3%;
+    bottom: calc(max(58px, env(safe-area-inset-bottom) + 52px));
+    width: 94%;
+    max-height: 38vh;
+    overflow-y: auto;
+    background: rgba(15, 15, 15, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 10px;
+    padding: 6px 10px;
+    font-size: 10px;
+    z-index: 10;
+}
+
+#ui-panel .section-title {
+    margin: 2px 0;
+    font-size: 10px;
+}
+
+#ui-panel .input-row {
+    margin-bottom: 2px;
+}
+
+#ui-panel .input-group input {
+    width: 50px;
+    padding: 1px 3px;
+    font-size: 11px;
+}
+
+/* 折りたたみ中はパネルを隠す */
+#ui-panel.collapsed {
+    display: none;
+}
         .section-title {
             font-size: 11px; font-weight: bold; margin: 4px 0 2px 0;
             display: flex; justify-content: space-between;
@@ -124,6 +175,8 @@
     
     <div id="status-bar">準備中...</div>
 
+    <button id="panel-toggle" onclick="togglePanel()">設定を隠す</button>
+    
     <div id="ui-panel">
         <div class="section-title title-origin">
             <span>① 基準原点 (QR中心 → 原点0,0)</span>
@@ -465,6 +518,14 @@
         let v = (H[3] * x + H[4] * y + H[5]) / (H[6] * x + H[7] * y + H[8]);
         return { x: u, y: v };
     }
+
+    function togglePanel() {
+        const panel = document.getElementById("ui-panel");
+        const button = document.getElementById("panel-toggle");
+
+        const collapsed = panel.classList.toggle("collapsed");
+    button.textContent = collapsed ? "設定を表示" : "設定を隠す";
+}
 </script>
 </body>
 </html>
