@@ -21,7 +21,7 @@
             height: 100vh;
         }
         video {
-            display: none; /* 処理用のため非表示 */
+            display: none;
         }
         canvas {
             width: 100%;
@@ -70,13 +70,45 @@
             font-weight: bold;
             font-size: 14px;
         }
+        /* スタート用オーバーレイ画面 */
+        #start-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 999;
+        }
+        #start-btn {
+            padding: 16px 32px;
+            font-size: 18px;
+            font-weight: bold;
+            color: #fff;
+            background: #007aff;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(0, 122, 255, 0.4);
+        }
     </style>
 </head>
 <body>
 
 <div id="container">
-    <div id="status-bar">マーカーを探索中...</div>
-    <video id="video" playsinline autoplay></video>
+    <!-- 画面タップで再生制限を突破するボタン -->
+    <div id="start-overlay">
+        <button id="start-btn" onclick="initAndStart()">カメラを起動して開始</button>
+        <p style="color: #aaa; margin-top: 15px; font-size: 13px;">Xiaomi 14 Ultra 最適化モード</p>
+    </div>
+
+    <div id="status-bar">準備中...</div>
+    <!-- muted, playsinline をHTML属性として最初から明記 -->
+    <video id="video" playsinline autoplay muted></video>
     <canvas id="canvas"></canvas>
 
     <div id="ui-panel">
@@ -104,75 +136,66 @@
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
     const statusBar = document.getElementById('status-bar');
+    const startOverlay = document.getElementById('start-overlay');
 
     let detector;
 
-     // 1. カメラ起動 (Xiaomi等の多眼カメラ向け段階的フォールバック実装)
-    async function startCamera() {
-        // 接続を試みる優先順位リスト
+    // ボタンタップで実行される関数
+    async function initAndStart() {
+        startOverlay.style.display = 'none';
+        statusBar.innerText = "カメラを接続中...";
+
+        // 背面カメラの取得設定（段階的フォールバック）
         const configs = [
-            // ① 背面カメラ + フルHD優先
-            { audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } },
-            // ② 背面カメラ + 解像度端末任せ (Xiaomiで最も通りやすい)
-            { audio: false, video: { facingMode: { ideal: "environment" } } },
-            // ③ 単純な背面指定
+            { audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 } } },
             { audio: false, video: { facingMode: "environment" } },
-            // ④ 最終手段（どのカメラでも良いから開く）
             { audio: false, video: true }
         ];
 
         let stream = null;
-        let lastError = null;
-
         for (const config of configs) {
             try {
                 stream = await navigator.mediaDevices.getUserMedia(config);
-                if (stream) break; // 成功したらループを抜ける
-            } catch (err) {
-                console.warn("Failed with config:", config, err);
-                lastError = err;
+                if (stream) break;
+            } catch (e) {
+                console.warn("Config failed, trying next...", e);
             }
         }
 
         if (!stream) {
-            alert("カメラの起動に失敗しました。\n詳細: " + (lastError ? (lastError.name + " - " + lastError.message) : "不明なエラー"));
+            alert("カメラの取得に失敗しました。権限を確認してください。");
+            startOverlay.style.display = 'flex';
             return;
         }
 
-        try {
-            video.srcObject = stream;
-            // Androidのインライン再生を確実にする属性を追加
-            video.setAttribute("playsinline", true);
-            video.setAttribute("autoplay", true);
-            video.setAttribute("muted", true);
-            
-            await video.play();
+        video.srcObject = stream;
+        video.muted = true; // 完全消音
 
-            // 解像度が確定するまで少し待つ
-            if (video.videoWidth === 0) {
-                await new Promise(resolve => video.onloadedmetadata = resolve);
+        // 映像のメタデータ読み込みを待ってから再生
+        video.onloadedmetadata = async () => {
+            try {
+                await video.play();
+                canvas.width = video.videoWidth || 1280;
+                canvas.height = video.videoHeight || 720;
+                detector = new AR.Detector();
+                statusBar.innerText = "マーカーを探索中...";
+                requestAnimationFrame(tick);
+            } catch (err) {
+                alert("再生開始エラー: " + err.name + " - " + err.message);
+                startOverlay.style.display = 'flex';
             }
-
-            canvas.width = video.videoWidth || 1280;
-            canvas.height = video.videoHeight || 720;
-            detector = new AR.Detector();
-            requestAnimationFrame(tick);
-        } catch (playErr) {
-            alert("ビデオ再生に失敗しました: " + playErr.message);
-        }
+        };
     }
 
-    // 2. 毎フレームの処理ループ
+    // 毎フレームの検出・描画処理
     function tick() {
-        if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        if (video.readyState >= video.HAVE_CURRENT_DATA) {
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
             
-            // ArUcoマーカー検出
             const markers = detector.detect(imageData);
             
             if (markers.length > 0) {
-                // 最初に見つかったマーカー(ID問わず)を使用
                 processMarker(markers[0]);
             } else {
                 statusBar.innerText = "マーカーが見つかりません";
@@ -182,7 +205,7 @@
         requestAnimationFrame(tick);
     }
 
-    // 3. マーカー処理と高精度穴位置マッピング
+    // マーカー処理
     function processMarker(marker) {
         const corners = marker.corners;
         const markerSizeMm = parseFloat(document.getElementById('markerSize').value);
@@ -190,7 +213,7 @@
         const holeYMm = parseFloat(document.getElementById('holeY').value);
         const drillDiaMm = parseFloat(document.getElementById('drillDia').value);
 
-        // マーカーの枠線描画
+        // マーカー枠描画
         ctx.strokeStyle = "yellow";
         ctx.lineWidth = 3;
         ctx.beginPath();
@@ -200,7 +223,7 @@
         ctx.closePath();
         ctx.stroke();
 
-        // 垂直度（視差）チェック：対向する辺の長さの比率を評価
+        // 垂直度チェック
         const dTop = Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y);
         const dBottom = Math.hypot(corners[2].x - corners[3].x, corners[2].y - corners[3].y);
         const dLeft = Math.hypot(corners[3].x - corners[0].x, corners[3].y - corners[0].y);
@@ -208,47 +231,39 @@
 
         const ratioX = Math.min(dTop, dBottom) / Math.max(dTop, dBottom);
         const ratioY = Math.min(dLeft, dRight) / Math.max(dLeft, dRight);
-        const isPerpendicular = (ratioX > 0.92 && ratioY > 0.92); // 辺の歪みが8%以内ならOK
+        const isPerpendicular = (ratioX > 0.92 && ratioY > 0.92);
 
-        // 4点からホモグラフィ行列（透視変換）を算出
-        // 物理空間: 中心(0,0), 左上(-S/2, S/2), 右上(S/2, S/2), 右下(S/2, -S/2), 左下(-S/2, -S/2)
+        // ホモグラフィ変換
         const half = markerSizeMm / 2.0;
         const srcPoints = [
-            { x: -half, y:  half }, // 左上
-            { x:  half, y:  half }, // 右上
-            { x:  half, y: -half }, // 右下
-            { x: -half, y: -half }  // 左下
+            { x: -half, y:  half },
+            { x:  half, y:  half },
+            { x:  half, y: -half },
+            { x: -half, y: -half }
         ];
 
-        // ホモグラフィ行列 H を解く
         const H = getHomography(srcPoints, corners);
 
-        // 穴の中心点 (X, Y) を画面座標 (u, v) に変換
-        const holeScreen = applyHomography(H, holeXMm, -holeYMm); // Y軸の反転（数学座標系→画面座標系）
+        const holeScreen = applyHomography(H, holeXMm, -holeYMm);
         const holeEdgeScreen = applyHomography(H, holeXMm + (drillDiaMm / 2.0), -holeYMm);
         const radiusPx = Math.hypot(holeEdgeScreen.x - holeScreen.x, holeEdgeScreen.y - holeScreen.y);
 
-        // 描画色: 直角なら緑（OK）、斜めなら赤（NG）
         const guideColor = isPerpendicular ? "#00ff00" : "#ff3333";
         statusBar.innerText = isPerpendicular ? "【OK】垂直です: ポンチ可能" : "【警告】斜めです: 正面からかざしてください";
         statusBar.style.color = guideColor;
 
-        // ガイド描画 (十字ターゲットと径円)
         drawCrosshair(holeScreen.x, holeScreen.y, radiusPx, guideColor);
     }
 
-    // 穴位置の十字レティクルと円の描画
     function drawCrosshair(x, y, radius, color) {
         ctx.strokeStyle = color;
         ctx.fillStyle = color;
         ctx.lineWidth = 2;
 
-        // ドリル円
         ctx.beginPath();
         ctx.arc(x, y, Math.max(radius, 3), 0, 2 * Math.PI);
         ctx.stroke();
 
-        // 十字レティクル
         const len = 20;
         ctx.beginPath();
         ctx.moveTo(x - len, y);
@@ -257,13 +272,11 @@
         ctx.lineTo(x, y + len);
         ctx.stroke();
 
-        // 中心点
         ctx.beginPath();
         ctx.arc(x, y, 2, 0, 2 * Math.PI);
         ctx.fill();
     }
 
-    // --- 数学ライブラリ: 透視変換（ホモグラフィ行列）の求解 ---
     function getHomography(src, dst) {
         let A = [];
         for (let i = 0; i < 4; i++) {
@@ -272,14 +285,13 @@
             A.push([-x, -y, -1, 0, 0, 0, x * u, y * u, u]);
             A.push([0, 0, 0, -x, -y, -1, x * v, y * v, v]);
         }
-        // 簡易8元連立一次方程式の解法（ガウス消去法）
         let B = [];
         for(let i=0; i<8; i++) {
             B.push(-A[i][8]);
             A[i] = A[i].slice(0, 8);
         }
         let h = solveLinearSystem(A, B);
-        h.push(1); // h33 = 1
+        h.push(1);
         return h;
     }
 
@@ -313,8 +325,6 @@
         let v = (H[3] * x + H[4] * y + H[5]) / (H[6] * x + H[7] * y + H[8]);
         return { x: u, y: v };
     }
-
-    window.onload = startCamera;
 </script>
 </body>
 </html>
