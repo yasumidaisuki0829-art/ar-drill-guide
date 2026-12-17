@@ -38,14 +38,26 @@
             background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255, 255, 255, 0.2);
             padding: 10px; border-radius: 8px; text-align: center; font-weight: bold; font-size: 14px; z-index: 10;
         }
+        /* スタート画面 */
         #start-overlay {
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-            background: #111; display: flex; flex-direction: column;
-            justify-content: center; align-items: center; z-index: 99;
+            background: #121212; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 99; padding: 20px;
         }
-        #start-btn {
-            padding: 18px 36px; font-size: 18px; font-weight: bold; color: #fff;
-            background: #007aff; border: none; border-radius: 30px; cursor: pointer;
+        .btn {
+            padding: 16px 28px; font-size: 16px; font-weight: bold; color: #fff;
+            border: none; border-radius: 30px; cursor: pointer; width: 100%; max-width: 320px;
+            margin-top: 10px;
+        }
+        #start-btn { background: #007aff; }
+        #camera-select {
+            width: 100%; max-width: 320px; padding: 12px; background: #222;
+            color: #fff; border: 1px solid #555; border-radius: 8px; font-size: 14px; margin-bottom: 15px;
+        }
+        #error-display {
+            color: #ff5252; font-size: 12px; margin-top: 15px; text-align: left;
+            background: #1e1e1e; padding: 12px; border-radius: 8px; width: 100%; max-width: 320px;
+            display: none; white-space: pre-wrap; word-break: break-all; border: 1px solid #ff5252;
         }
     </style>
 </head>
@@ -53,8 +65,16 @@
 
 <div id="container">
     <div id="start-overlay">
-        <button id="start-btn" onclick="startApp()">カメラを開始する</button>
-        <p style="color: #888; font-size: 12px; margin-top: 15px;">Xiaomi 14 Ultra メモリ安定化版</p>
+        <h3 style="margin-bottom: 10px;">AR穴あけガイド</h3>
+        <p style="color: #aaa; font-size: 12px; margin-bottom: 15px;">使用するカメラを選択してください：</p>
+        
+        <select id="camera-select">
+            <option value="">カメラを読み込み中...</option>
+        </select>
+
+        <button id="start-btn" class="btn" onclick="startSelectedCamera()">カメラを起動</button>
+        
+        <div id="error-display"></div>
     </div>
 
     <div id="status-bar">待機中...</div>
@@ -87,11 +107,13 @@
     const ctx = canvas.getContext('2d');
     const statusBar = document.getElementById('status-bar');
     const startOverlay = document.getElementById('start-overlay');
+    const cameraSelect = document.getElementById('camera-select');
+    const errorDisplay = document.getElementById('error-display');
 
-    // 解析専用の軽量キャンバス（メモリ消費を最小にするため小さく作成）
+    // 解析用（超軽量化用）
     const processCanvas = document.createElement('canvas');
     const processCtx = processCanvas.getContext('2d');
-    const PROCESS_WIDTH = 640; // 解析用幅を640pxに固定（超軽量化）
+    const PROCESS_WIDTH = 640;
     let processHeight = 360;
 
     let detector;
@@ -99,43 +121,84 @@
     let lastMarkers = [];
     let scaleRatio = 1.0;
 
-    async function startApp() {
-        startOverlay.style.display = 'none';
+    // ページロード時にカメラデバイスを一覧取得
+    window.addEventListener('DOMContentLoaded', async () => {
+        try {
+            // まず初期パーミッションを取得してデバイス名を見えるようにする
+            const tempStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+            // すぐ止める
+            tempStream.getTracks().forEach(t => t.stop());
+
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const videoDevices = devices.filter(d => d.kind === 'videoinput');
+
+            cameraSelect.innerHTML = '';
+            if (videoDevices.length === 0) {
+                cameraSelect.innerHTML = '<option value="">カメラが見つかりません</option>';
+                return;
+            }
+
+            videoDevices.forEach((device, index) => {
+                const opt = document.createElement('option');
+                opt.value = device.deviceId;
+                // 背面カメラらしきものを分かりやすく表示
+                const label = device.label || `カメラ ${index + 1}`;
+                opt.text = label;
+                // back / rear / environment を優先選択
+                if (label.toLowerCase().includes('back') || label.toLowerCase().includes('rear') || label.toLowerCase().includes('0')) {
+                    opt.selected = true;
+                }
+                cameraSelect.appendChild(opt);
+            });
+        } catch (err) {
+            cameraSelect.innerHTML = '<option value="default">標準カメラ（背面優先）</option>';
+            showError("デバイス列挙制限", err);
+        }
+    });
+
+    function showError(title, err) {
+        errorDisplay.style.display = 'block';
+        errorDisplay.innerText = `[${title}]\nエラー: ${err.name}\n内容: ${err.message}`;
+    }
+
+    // 選択されたカメラで起動
+    async function startSelectedCamera() {
+        errorDisplay.style.display = 'none';
         statusBar.innerText = "カメラ接続中...";
 
-        // 解像度の上限（max）を明示して、4K等の巨大データを遮断する
-        const constraints = {
-            audio: false,
-            video: {
-                facingMode: { ideal: "environment" },
-                width: { ideal: 1280, max: 1280 },
-                height: { ideal: 720, max: 720 }
-            }
-        };
+        const selectedDeviceId = cameraSelect.value;
+        let constraints = { audio: false };
+
+        if (selectedDeviceId && selectedDeviceId !== "default") {
+            // 解像度などの制限を一切加えず、選択したIDだけで開く（最も安全）
+            constraints.video = { deviceId: { exact: selectedDeviceId } };
+        } else {
+            constraints.video = { facingMode: "environment" };
+        }
 
         try {
             const stream = await navigator.mediaDevices.getUserMedia(constraints);
             video.srcObject = stream;
             await video.play();
 
-            // 映像サイズ確定を待つ
+            // 成功したら画面を切り替え
+            startOverlay.style.display = 'none';
+
             const check = () => {
                 if (video.videoWidth > 0 && video.videoHeight > 0) {
                     canvas.width = video.videoWidth;
                     canvas.height = video.videoHeight;
 
-                    // 解析キャンバスのサイズ計算（比率維持）
                     scaleRatio = video.videoWidth / PROCESS_WIDTH;
-                    processHeight = video.videoHeight / scaleRatio;
+                    processHeight = Math.round(video.videoHeight / scaleRatio);
                     processCanvas.width = PROCESS_WIDTH;
                     processCanvas.height = processHeight;
 
                     detector = new AR.Detector();
                     statusBar.innerText = "マーカーを探索中...";
                     
-                    // 解析ループと描画ループを分離（高安定化）
-                    setInterval(detectMarkerTask, 60); // 約16fpsでマーカー検出
-                    requestAnimationFrame(renderLoop); // 60fpsでスムーズ描画
+                    setInterval(detectMarkerTask, 60);
+                    requestAnimationFrame(renderLoop);
                 } else {
                     setTimeout(check, 50);
                 }
@@ -143,24 +206,19 @@
             check();
 
         } catch (err) {
-            alert("カメラ接続エラー: " + err.name);
-            startOverlay.style.display = 'flex';
+            showError("接続エラー", err);
         }
     }
 
-    // バックグラウンドでのマーカー解析（軽量化）
     function detectMarkerTask() {
         if (isProcessing || video.readyState < video.HAVE_CURRENT_DATA || !detector) return;
         isProcessing = true;
 
         try {
-            // 縮小したキャンバスに描いて解析（メモリ消費激減）
             processCtx.drawImage(video, 0, 0, PROCESS_WIDTH, processHeight);
             const imageData = processCtx.getImageData(0, 0, PROCESS_WIDTH, processHeight);
-            
             const rawMarkers = detector.detect(imageData);
             
-            // 検出座標をフル解像度スケールに戻す
             lastMarkers = rawMarkers.map(m => ({
                 id: m.id,
                 corners: m.corners.map(c => ({
@@ -175,7 +233,6 @@
         }
     }
 
-    // 画面への描画ループ（高フレームレート）
     function renderLoop() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -189,7 +246,6 @@
         requestAnimationFrame(renderLoop);
     }
 
-    // マーカー処理・ARガイド投影
     function processMarker(marker) {
         const corners = marker.corners;
         const markerSizeMm = parseFloat(document.getElementById('markerSize').value) || 50.0;
@@ -197,7 +253,6 @@
         const holeYMm = parseFloat(document.getElementById('holeY').value) || 0.0;
         const drillDiaMm = parseFloat(document.getElementById('drillDia').value) || 5.0;
 
-        // マーカー枠描画
         ctx.strokeStyle = "rgba(255, 235, 59, 0.85)";
         ctx.lineWidth = 4;
         ctx.beginPath();
@@ -205,7 +260,6 @@
         ctx.closePath();
         ctx.stroke();
 
-        // 垂直度チェック
         const dTop = Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y);
         const dBottom = Math.hypot(corners[2].x - corners[3].x, corners[2].y - corners[3].y);
         const dLeft = Math.hypot(corners[3].x - corners[0].x, corners[3].y - corners[0].y);
@@ -215,7 +269,6 @@
         const ratioY = Math.min(dLeft, dRight) / Math.max(dLeft, dRight);
         const isPerpendicular = (ratioX > 0.92 && ratioY > 0.92);
 
-        // ホモグラフィ計算
         const half = markerSizeMm / 2.0;
         const srcPoints = [
             { x: -half, y:  half }, { x:  half, y:  half },
@@ -240,7 +293,7 @@
         const len = 25;
         ctx.beginPath();
         ctx.moveTo(x - len, y); ctx.lineTo(x + len, y);
-        ctx.moveTo(x, y - len); ctx.lineTo(x, y + len);
+        ctx.moveTo(x, y - len); ctx.lineTo(x + len, y);
         ctx.stroke();
         ctx.beginPath(); ctx.arc(x, y, 3, 0, 2 * Math.PI); ctx.fill();
     }
