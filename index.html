@@ -2,8 +2,9 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>高精度AR穴あけ位置ガイド</title>
+    <!-- ArUco 5x5 公式準拠ライブラリ -->
     <script src="https://cdn.jsdelivr.net/npm/js-aruco2@1.2.0/dist/aruco.min.js"></script>
     <style>
         * { box-sizing: border-box; user-select: none; }
@@ -21,22 +22,39 @@
             position: absolute; top: 0; left: 0; width: 100%; height: 100%;
             object-fit: cover; z-index: 2; pointer-events: none;
         }
-        #ui-panel {
-            position: absolute; bottom: 12px; left: 4%; width: 92%;
-            background: rgba(15, 15, 15, 0.85); backdrop-filter: blur(8px);
-            border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 12px;
-            padding: 10px 14px; font-size: 13px; z-index: 10;
+        /* デバッグ用モニター（認識状態確認用） */
+        #debug-preview {
+            position: absolute; top: 20px; right: 20px; width: 100px; height: 75px;
+            border: 2px solid #555; border-radius: 4px; z-index: 10;
+            background: #000; object-fit: contain;
         }
-        .input-group { display: flex; justify-content: space-between; margin-bottom: 5px; align-items: center; }
+        /* マーカー表示ボタン（画面左上） */
+        #show-marker-btn {
+            position: absolute; top: 20px; left: 20px; z-index: 10;
+            background: rgba(40, 40, 40, 0.85); border: 1px solid #888;
+            color: #fff; padding: 8px 12px; border-radius: 8px; font-size: 12px;
+            cursor: pointer;
+        }
+        /* ステータスバー（ノッチを避けて下部パネルのすぐ上に配置） */
+        #status-bar {
+            position: absolute; bottom: 155px; left: 4%; width: 92%;
+            background: rgba(0, 0, 0, 0.85); border: 2px solid #ff4444;
+            color: #ff4444; padding: 10px; border-radius: 8px;
+            text-align: center; font-weight: bold; font-size: 15px; z-index: 10;
+            transition: all 0.2s ease;
+        }
+        /* 操作パネル（画面最下部） */
+        #ui-panel {
+            position: absolute; bottom: 15px; left: 4%; width: 92%;
+            background: rgba(15, 15, 15, 0.9); backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 12px;
+            padding: 8px 12px; font-size: 12px; z-index: 10;
+        }
+        .input-group { display: flex; justify-content: space-between; margin-bottom: 4px; align-items: center; }
         .input-group label { flex: 1; color: #ddd; }
         .input-group input {
             width: 75px; background: #2a2a2a; border: 1px solid #666;
-            color: #00ffcc; padding: 4px; border-radius: 4px; text-align: right; font-size: 14px; font-weight: bold;
-        }
-        #status-bar {
-            position: absolute; top: 10px; left: 4%; width: 92%;
-            background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255, 255, 255, 0.2);
-            padding: 10px; border-radius: 8px; text-align: center; font-weight: bold; font-size: 14px; z-index: 10;
+            color: #00ffcc; padding: 3px; border-radius: 4px; text-align: right; font-size: 13px; font-weight: bold;
         }
         /* スタート画面 */
         #start-overlay {
@@ -54,33 +72,44 @@
             width: 100%; max-width: 320px; padding: 12px; background: #222;
             color: #fff; border: 1px solid #555; border-radius: 8px; font-size: 14px; margin-bottom: 15px;
         }
-        #error-display {
-            color: #ff5252; font-size: 12px; margin-top: 15px; text-align: left;
-            background: #1e1e1e; padding: 12px; border-radius: 8px; width: 100%; max-width: 320px;
-            display: none; white-space: pre-wrap; word-break: break-all; border: 1px solid #ff5252;
+        /* マーカーポップアップモーダル */
+        #marker-modal {
+            display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.95); z-index: 100;
+            flex-direction: column; justify-content: center; align-items: center;
         }
     </style>
 </head>
 <body>
 
 <div id="container">
+    <!-- スタート画面 -->
     <div id="start-overlay">
         <h3 style="margin-bottom: 10px;">AR穴あけガイド</h3>
-        <p style="color: #aaa; font-size: 12px; margin-bottom: 15px;">使用するカメラを選択してください：</p>
-        
-        <select id="camera-select">
-            <option value="">カメラを読み込み中...</option>
-        </select>
-
+        <p style="color: #aaa; font-size: 12px; margin-bottom: 15px;">カメラを選択して開始してください</p>
+        <select id="camera-select"><option value="">カメラを読み込み中...</option></select>
         <button id="start-btn" class="btn" onclick="startSelectedCamera()">カメラを起動</button>
-        
-        <div id="error-display"></div>
+        <button class="btn" style="background:#444; margin-top: 15px;" onclick="openMarkerModal()">印刷・表示用マーカーを見る</button>
     </div>
 
-    <div id="status-bar">待機中...</div>
+    <!-- マーカー表示モーダル -->
+    <div id="marker-modal">
+        <h4 style="margin: 0 0 10px 0;">対応ArUcoマーカー (ID: 0)</h4>
+        <p style="color: #aaa; font-size: 11px; margin-bottom: 15px;">PC画面に表示するか、印刷してご使用ください</p>
+        <div id="marker-container" style="background: white; padding: 15px; border-radius: 8px;"></div>
+        <button class="btn" style="background:#555; margin-top:20px; width:150px;" onclick="closeMarkerModal()">閉じる</button>
+    </div>
+
+    <!-- カメラとARキャンバス -->
     <video id="video" playsinline autoplay muted></video>
     <canvas id="canvas"></canvas>
 
+    <!-- 状態確認用UI -->
+    <button id="show-marker-btn" onclick="openMarkerModal()">マーカー確認</button>
+    <canvas id="debug-preview"></canvas>
+    <div id="status-bar">マーカーを探索中...</div>
+
+    <!-- パラメータパネル -->
     <div id="ui-panel">
         <div class="input-group">
             <label>マーカー実寸 (mm):</label>
@@ -105,83 +134,67 @@
     const video = document.getElementById('video');
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
+    const debugCanvas = document.getElementById('debug-preview');
+    const debugCtx = debugCanvas.getContext('2d');
     const statusBar = document.getElementById('status-bar');
     const startOverlay = document.getElementById('start-overlay');
     const cameraSelect = document.getElementById('camera-select');
-    const errorDisplay = document.getElementById('error-display');
+    const markerModal = document.getElementById('marker-modal');
 
-    // 解析用（超軽量化用）
+    // 解析用キャンバス
     const processCanvas = document.createElement('canvas');
     const processCtx = processCanvas.getContext('2d');
     const PROCESS_WIDTH = 640;
-    let processHeight = 360;
+    let processHeight = 480;
 
     let detector;
     let isProcessing = false;
     let lastMarkers = [];
     let scaleRatio = 1.0;
 
-    // ページロード時にカメラデバイスを一覧取得
+    // 1. 初期カメラ一覧の取得
     window.addEventListener('DOMContentLoaded', async () => {
+        generateMarkerSVG(); // 正しいマーカーを生成
         try {
-            // まず初期パーミッションを取得してデバイス名を見えるようにする
             const tempStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-            // すぐ止める
             tempStream.getTracks().forEach(t => t.stop());
 
             const devices = await navigator.mediaDevices.enumerateDevices();
             const videoDevices = devices.filter(d => d.kind === 'videoinput');
-
             cameraSelect.innerHTML = '';
-            if (videoDevices.length === 0) {
-                cameraSelect.innerHTML = '<option value="">カメラが見つかりません</option>';
-                return;
-            }
 
             videoDevices.forEach((device, index) => {
                 const opt = document.createElement('option');
                 opt.value = device.deviceId;
-                // 背面カメラらしきものを分かりやすく表示
                 const label = device.label || `カメラ ${index + 1}`;
                 opt.text = label;
-                // back / rear / environment を優先選択
                 if (label.toLowerCase().includes('back') || label.toLowerCase().includes('rear') || label.toLowerCase().includes('0')) {
                     opt.selected = true;
                 }
                 cameraSelect.appendChild(opt);
             });
-        } catch (err) {
-            cameraSelect.innerHTML = '<option value="default">標準カメラ（背面優先）</option>';
-            showError("デバイス列挙制限", err);
+        } catch (e) {
+            cameraSelect.innerHTML = '<option value="">標準背面カメラ</option>';
         }
     });
 
-    function showError(title, err) {
-        errorDisplay.style.display = 'block';
-        errorDisplay.innerText = `[${title}]\nエラー: ${err.name}\n内容: ${err.message}`;
-    }
-
-    // 選択されたカメラで起動
+    // 2. カメラ起動
     async function startSelectedCamera() {
-        errorDisplay.style.display = 'none';
         statusBar.innerText = "カメラ接続中...";
+        statusBar.style.color = "#ffaa00";
+        statusBar.style.borderColor = "#ffaa00";
 
         const selectedDeviceId = cameraSelect.value;
-        let constraints = { audio: false };
-
-        if (selectedDeviceId && selectedDeviceId !== "default") {
-            // 解像度などの制限を一切加えず、選択したIDだけで開く（最も安全）
-            constraints.video = { deviceId: { exact: selectedDeviceId } };
-        } else {
-            constraints.video = { facingMode: "environment" };
-        }
+        const constraints = {
+            audio: false,
+            video: selectedDeviceId ? { deviceId: { exact: selectedDeviceId } } : { facingMode: "environment" }
+        };
 
         try {
             const stream = await navigator.mediaDevices.getUserMedia(constraints);
             video.srcObject = stream;
             await video.play();
 
-            // 成功したら画面を切り替え
             startOverlay.style.display = 'none';
 
             const check = () => {
@@ -193,10 +206,14 @@
                     processHeight = Math.round(video.videoHeight / scaleRatio);
                     processCanvas.width = PROCESS_WIDTH;
                     processCanvas.height = processHeight;
+                    debugCanvas.width = PROCESS_WIDTH;
+                    debugCanvas.height = processHeight;
 
                     detector = new AR.Detector();
-                    statusBar.innerText = "マーカーを探索中...";
-                    
+                    statusBar.innerText = "マーカーが見つかりません";
+                    statusBar.style.color = "#ff4444";
+                    statusBar.style.borderColor = "#ff4444";
+
                     setInterval(detectMarkerTask, 60);
                     requestAnimationFrame(renderLoop);
                 } else {
@@ -204,12 +221,12 @@
                 }
             };
             check();
-
         } catch (err) {
-            showError("接続エラー", err);
+            alert("カメラ起動失敗: " + err.message);
         }
     }
 
+    // 3. マーカー検出処理
     function detectMarkerTask() {
         if (isProcessing || video.readyState < video.HAVE_CURRENT_DATA || !detector) return;
         isProcessing = true;
@@ -217,6 +234,11 @@
         try {
             processCtx.drawImage(video, 0, 0, PROCESS_WIDTH, processHeight);
             const imageData = processCtx.getImageData(0, 0, PROCESS_WIDTH, processHeight);
+            
+            // デバッグ小窓に縮小映像を転送
+            debugCtx.putImageData(imageData, 0, 0);
+
+            // マーカー検出実行
             const rawMarkers = detector.detect(imageData);
             
             lastMarkers = rawMarkers.map(m => ({
@@ -233,6 +255,7 @@
         }
     }
 
+    // 4. AR描画ループ
     function renderLoop() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -241,11 +264,13 @@
         } else {
             statusBar.innerText = "マーカーが見つかりません";
             statusBar.style.color = "#ff4444";
+            statusBar.style.borderColor = "#ff4444";
         }
 
         requestAnimationFrame(renderLoop);
     }
 
+    // 5. 穴位置の投影・ガイド表示
     function processMarker(marker) {
         const corners = marker.corners;
         const markerSizeMm = parseFloat(document.getElementById('markerSize').value) || 50.0;
@@ -253,13 +278,15 @@
         const holeYMm = parseFloat(document.getElementById('holeY').value) || 0.0;
         const drillDiaMm = parseFloat(document.getElementById('drillDia').value) || 5.0;
 
-        ctx.strokeStyle = "rgba(255, 235, 59, 0.85)";
-        ctx.lineWidth = 4;
+        // マーカー枠線の描画
+        ctx.strokeStyle = "rgba(255, 235, 59, 0.9)";
+        ctx.lineWidth = 5;
         ctx.beginPath();
         for (let i = 0; i < 4; i++) ctx.lineTo(corners[i].x, corners[i].y);
         ctx.closePath();
         ctx.stroke();
 
+        // 垂直度（歪み）判定
         const dTop = Math.hypot(corners[1].x - corners[0].x, corners[1].y - corners[0].y);
         const dBottom = Math.hypot(corners[2].x - corners[3].x, corners[2].y - corners[3].y);
         const dLeft = Math.hypot(corners[3].x - corners[0].x, corners[3].y - corners[0].y);
@@ -267,8 +294,9 @@
 
         const ratioX = Math.min(dTop, dBottom) / Math.max(dTop, dBottom);
         const ratioY = Math.min(dLeft, dRight) / Math.max(dLeft, dRight);
-        const isPerpendicular = (ratioX > 0.92 && ratioY > 0.92);
+        const isPerpendicular = (ratioX > 0.90 && ratioY > 0.90);
 
+        // 座標変換（ホモグラフィ）
         const half = markerSizeMm / 2.0;
         const srcPoints = [
             { x: -half, y:  half }, { x:  half, y:  half },
@@ -280,9 +308,11 @@
         const holeEdgeScreen = applyHomography(H, holeXMm + (drillDiaMm / 2.0), -holeYMm);
         const radiusPx = Math.hypot(holeEdgeScreen.x - holeScreen.x, holeEdgeScreen.y - holeScreen.y);
 
+        // ガイドカラー設定
         const guideColor = isPerpendicular ? "#00ff66" : "#ff3333";
-        statusBar.innerText = isPerpendicular ? "【OK】垂直: ポンチ位置確定" : "【警告】斜め: 正面からかざしてください";
+        statusBar.innerText = isPerpendicular ? "【OK】垂直です: ポンチ位置確定" : "【警告】斜めです: 正面からかざしてください";
         statusBar.style.color = guideColor;
+        statusBar.style.borderColor = guideColor;
 
         drawCrosshair(holeScreen.x, holeScreen.y, radiusPx, guideColor);
     }
@@ -298,6 +328,34 @@
         ctx.beginPath(); ctx.arc(x, y, 3, 0, 2 * Math.PI); ctx.fill();
     }
 
+    // 確実に認識する「ArUco 5x5 ID:0」のSVGマーカーを動的生成
+    function generateMarkerSVG() {
+        // ID:0 のバイナリパターン (7x7グリッド)
+        const grid = [
+            [0,0,0,0,0,0,0],
+            [0,1,0,0,0,0,0],
+            [0,1,0,1,1,1,0],
+            [0,0,0,1,0,0,0],
+            [0,0,1,0,1,1,0],
+            [0,1,0,1,0,0,0],
+            [0,0,0,0,0,0,0]
+        ];
+        let svg = `<svg width="220" height="220" viewBox="0 0 7 7" xmlns="http://www.w3.org/2000/svg">`;
+        for (let r = 0; r < 7; r++) {
+            for (let c = 0; c < 7; c++) {
+                if (grid[r][c] === 0) {
+                    svg += `<rect x="${c}" y="${r}" width="1" height="1" fill="black"/>`;
+                }
+            }
+        }
+        svg += `</svg>`;
+        document.getElementById('marker-container').innerHTML = svg;
+    }
+
+    function openMarkerModal() { markerModal.style.display = 'flex'; }
+    function closeMarkerModal() { markerModal.style.display = 'none'; }
+
+    // 数学関数
     function getHomography(src, dst) {
         let A = [];
         for (let i = 0; i < 4; i++) {
