@@ -4,124 +4,48 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>高精度AR穴あけ位置ガイド</title>
-    <!-- 超軽量 ArUco検出ライブラリ (CDN) -->
     <script src="https://cdn.jsdelivr.net/npm/js-aruco2@1.2.0/dist/aruco.min.js"></script>
     <style>
-        * {
-            box-sizing: border-box;
-            user-select: none;
-        }
+        * { box-sizing: border-box; user-select: none; }
         body {
-            margin: 0;
-            padding: 0;
-            background: #000;
-            color: #fff;
+            margin: 0; padding: 0; background: #000; color: #fff;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            overflow: hidden;
-            width: 100vw;
-            height: 100vh;
+            overflow: hidden; width: 100vw; height: 100vh;
         }
-        #container {
-            position: relative;
-            width: 100%;
-            height: 100%;
-        }
-        /* video を非表示にせず、背景として全面表示 */
+        #container { position: relative; width: 100%; height: 100%; }
         #video {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            z-index: 1;
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            object-fit: cover; z-index: 1;
         }
-        /* その上に透明なcanvasをピッタリ重ねてAR描画 */
         #canvas {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            object-fit: cover;
-            z-index: 2;
-            pointer-events: none;
-        }
-        /* 解析用オフスクリーンCanvas（画面外） */
-        #processCanvas {
-            display: none;
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            object-fit: cover; z-index: 2; pointer-events: none;
         }
         #ui-panel {
-            position: absolute;
-            bottom: 12px;
-            left: 4%;
-            width: 92%;
-            background: rgba(15, 15, 15, 0.85);
-            backdrop-filter: blur(8px);
-            border: 1px solid rgba(255, 255, 255, 0.2);
-            border-radius: 12px;
-            padding: 10px 14px;
-            font-size: 13px;
-            z-index: 10;
+            position: absolute; bottom: 12px; left: 4%; width: 92%;
+            background: rgba(15, 15, 15, 0.85); backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 12px;
+            padding: 10px 14px; font-size: 13px; z-index: 10;
         }
-        .input-group {
-            display: flex;
-            justify-content: space-between;
-            margin-bottom: 5px;
-            align-items: center;
-        }
-        .input-group label {
-            flex: 1;
-            color: #ddd;
-        }
+        .input-group { display: flex; justify-content: space-between; margin-bottom: 5px; align-items: center; }
+        .input-group label { flex: 1; color: #ddd; }
         .input-group input {
-            width: 75px;
-            background: #2a2a2a;
-            border: 1px solid #666;
-            color: #00ffcc;
-            padding: 4px;
-            border-radius: 4px;
-            text-align: right;
-            font-size: 14px;
-            font-weight: bold;
+            width: 75px; background: #2a2a2a; border: 1px solid #666;
+            color: #00ffcc; padding: 4px; border-radius: 4px; text-align: right; font-size: 14px; font-weight: bold;
         }
         #status-bar {
-            position: absolute;
-            top: 10px;
-            left: 4%;
-            width: 92%;
-            background: rgba(0, 0, 0, 0.75);
-            border: 1px solid rgba(255, 255, 255, 0.2);
-            padding: 10px;
-            border-radius: 8px;
-            text-align: center;
-            font-weight: bold;
-            font-size: 14px;
-            z-index: 10;
+            position: absolute; top: 10px; left: 4%; width: 92%;
+            background: rgba(0, 0, 0, 0.75); border: 1px solid rgba(255, 255, 255, 0.2);
+            padding: 10px; border-radius: 8px; text-align: center; font-weight: bold; font-size: 14px; z-index: 10;
         }
-        /* スタート用オーバーレイ画面 */
         #start-overlay {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: #111;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            z-index: 99;
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #111; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; z-index: 99;
         }
         #start-btn {
-            padding: 18px 36px;
-            font-size: 18px;
-            font-weight: bold;
-            color: #fff;
-            background: #007aff;
-            border: none;
-            border-radius: 30px;
-            cursor: pointer;
+            padding: 18px 36px; font-size: 18px; font-weight: bold; color: #fff;
+            background: #007aff; border: none; border-radius: 30px; cursor: pointer;
         }
     </style>
 </head>
@@ -129,18 +53,13 @@
 
 <div id="container">
     <div id="start-overlay">
-        <button id="start-btn" onclick="startApp()">カメラを起動して開始</button>
-        <p style="color: #888; margin-top: 15px; font-size: 13px;">Xiaomi 14 Ultra 最適化済み</p>
+        <button id="start-btn" onclick="startApp()">カメラを開始する</button>
+        <p style="color: #888; font-size: 12px; margin-top: 15px;">Xiaomi 14 Ultra メモリ安定化版</p>
     </div>
 
-    <div id="status-bar">カメラの起動を待機中...</div>
-    
-    <!-- 背景カメラ映像（全面） -->
+    <div id="status-bar">待機中...</div>
     <video id="video" playsinline autoplay muted></video>
-    <!-- ARガイド描画用レイヤー -->
     <canvas id="canvas"></canvas>
-    <!-- 画像処理用（非表示） -->
-    <canvas id="processCanvas"></canvas>
 
     <div id="ui-panel">
         <div class="input-group">
@@ -166,95 +85,123 @@
     const video = document.getElementById('video');
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
-    const processCanvas = document.getElementById('processCanvas');
-    const processCtx = processCanvas.getContext('2d');
     const statusBar = document.getElementById('status-bar');
     const startOverlay = document.getElementById('start-overlay');
 
+    // 解析専用の軽量キャンバス（メモリ消費を最小にするため小さく作成）
+    const processCanvas = document.createElement('canvas');
+    const processCtx = processCanvas.getContext('2d');
+    const PROCESS_WIDTH = 640; // 解析用幅を640pxに固定（超軽量化）
+    let processHeight = 360;
+
     let detector;
+    let isProcessing = false;
+    let lastMarkers = [];
+    let scaleRatio = 1.0;
 
     async function startApp() {
         startOverlay.style.display = 'none';
-        statusBar.innerText = "カメラを初期化中...";
+        statusBar.innerText = "カメラ接続中...";
+
+        // 解像度の上限（max）を明示して、4K等の巨大データを遮断する
+        const constraints = {
+            audio: false,
+            video: {
+                facingMode: { ideal: "environment" },
+                width: { ideal: 1280, max: 1280 },
+                height: { ideal: 720, max: 720 }
+            }
+        };
 
         try {
-            // Android Chrome で最も確実に背面カメラを起動する指定
-            const constraints = {
-                audio: false,
-                video: {
-                    facingMode: { ideal: "environment" },
-                    width: { ideal: 1920 },
-                    height: { ideal: 1080 }
-                }
-            };
-
             const stream = await navigator.mediaDevices.getUserMedia(constraints);
             video.srcObject = stream;
-            
-            // ビデオ再生待機
             await video.play();
 
-            // 映像サイズが確定するのを待つ
-            const checkSize = () => {
+            // 映像サイズ確定を待つ
+            const check = () => {
                 if (video.videoWidth > 0 && video.videoHeight > 0) {
                     canvas.width = video.videoWidth;
                     canvas.height = video.videoHeight;
-                    processCanvas.width = video.videoWidth;
-                    processCanvas.height = video.videoHeight;
-                    
+
+                    // 解析キャンバスのサイズ計算（比率維持）
+                    scaleRatio = video.videoWidth / PROCESS_WIDTH;
+                    processHeight = video.videoHeight / scaleRatio;
+                    processCanvas.width = PROCESS_WIDTH;
+                    processCanvas.height = processHeight;
+
                     detector = new AR.Detector();
                     statusBar.innerText = "マーカーを探索中...";
-                    requestAnimationFrame(tick);
+                    
+                    // 解析ループと描画ループを分離（高安定化）
+                    setInterval(detectMarkerTask, 60); // 約16fpsでマーカー検出
+                    requestAnimationFrame(renderLoop); // 60fpsでスムーズ描画
                 } else {
-                    requestAnimationFrame(checkSize);
+                    setTimeout(check, 50);
                 }
             };
-            checkSize();
+            check();
 
         } catch (err) {
-            alert("カメラ初期化失敗: " + err.name + " (" + err.message + ")");
+            alert("カメラ接続エラー: " + err.name);
             startOverlay.style.display = 'flex';
         }
     }
 
-    // 毎フレームのループ
-    function tick() {
-        if (video.readyState >= video.HAVE_CURRENT_DATA) {
-            // AR描画キャンバスをクリア
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
+    // バックグラウンドでのマーカー解析（軽量化）
+    function detectMarkerTask() {
+        if (isProcessing || video.readyState < video.HAVE_CURRENT_DATA || !detector) return;
+        isProcessing = true;
 
-            // 画像処理用キャンバスに映像を転送
-            processCtx.drawImage(video, 0, 0, processCanvas.width, processCanvas.height);
-            const imageData = processCtx.getImageData(0, 0, processCanvas.width, processCanvas.height);
+        try {
+            // 縮小したキャンバスに描いて解析（メモリ消費激減）
+            processCtx.drawImage(video, 0, 0, PROCESS_WIDTH, processHeight);
+            const imageData = processCtx.getImageData(0, 0, PROCESS_WIDTH, processHeight);
             
-            // マーカー検出
-            const markers = detector.detect(imageData);
+            const rawMarkers = detector.detect(imageData);
             
-            if (markers.length > 0) {
-                processMarker(markers[0]);
-            } else {
-                statusBar.innerText = "マーカーが見つかりません";
-                statusBar.style.color = "#ff4444";
-            }
+            // 検出座標をフル解像度スケールに戻す
+            lastMarkers = rawMarkers.map(m => ({
+                id: m.id,
+                corners: m.corners.map(c => ({
+                    x: c.x * scaleRatio,
+                    y: c.y * scaleRatio
+                }))
+            }));
+        } catch (e) {
+            console.error(e);
+        } finally {
+            isProcessing = false;
         }
-        requestAnimationFrame(tick);
     }
 
-    // マーカー処理
+    // 画面への描画ループ（高フレームレート）
+    function renderLoop() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        if (lastMarkers.length > 0) {
+            processMarker(lastMarkers[0]);
+        } else {
+            statusBar.innerText = "マーカーが見つかりません";
+            statusBar.style.color = "#ff4444";
+        }
+
+        requestAnimationFrame(renderLoop);
+    }
+
+    // マーカー処理・ARガイド投影
     function processMarker(marker) {
         const corners = marker.corners;
-        const markerSizeMm = parseFloat(document.getElementById('markerSize').value);
-        const holeXMm = parseFloat(document.getElementById('holeX').value);
-        const holeYMm = parseFloat(document.getElementById('holeY').value);
-        const drillDiaMm = parseFloat(document.getElementById('drillDia').value);
+        const markerSizeMm = parseFloat(document.getElementById('markerSize').value) || 50.0;
+        const holeXMm = parseFloat(document.getElementById('holeX').value) || 0.0;
+        const holeYMm = parseFloat(document.getElementById('holeY').value) || 0.0;
+        const drillDiaMm = parseFloat(document.getElementById('drillDia').value) || 5.0;
 
-        // マーカー枠描画（画面上）
-        ctx.strokeStyle = "rgba(255, 235, 59, 0.8)";
+        // マーカー枠描画
+        ctx.strokeStyle = "rgba(255, 235, 59, 0.85)";
         ctx.lineWidth = 4;
         ctx.beginPath();
-        for (let i = 0; i < 4; i++) {
-            ctx.lineTo(corners[i].x, corners[i].y);
-        }
+        for (let i = 0; i < 4; i++) ctx.lineTo(corners[i].x, corners[i].y);
         ctx.closePath();
         ctx.stroke();
 
@@ -268,18 +215,14 @@
         const ratioY = Math.min(dLeft, dRight) / Math.max(dLeft, dRight);
         const isPerpendicular = (ratioX > 0.92 && ratioY > 0.92);
 
-        // ホモグラフィ変換
+        // ホモグラフィ計算
         const half = markerSizeMm / 2.0;
         const srcPoints = [
-            { x: -half, y:  half },
-            { x:  half, y:  half },
-            { x:  half, y: -half },
-            { x: -half, y: -half }
+            { x: -half, y:  half }, { x:  half, y:  half },
+            { x:  half, y: -half }, { x: -half, y: -half }
         ];
 
         const H = getHomography(srcPoints, corners);
-
-        // 穴の中心と径の計算
         const holeScreen = applyHomography(H, holeXMm, -holeYMm);
         const holeEdgeScreen = applyHomography(H, holeXMm + (drillDiaMm / 2.0), -holeYMm);
         const radiusPx = Math.hypot(holeEdgeScreen.x - holeScreen.x, holeEdgeScreen.y - holeScreen.y);
@@ -292,43 +235,25 @@
     }
 
     function drawCrosshair(x, y, radius, color) {
-        ctx.strokeStyle = color;
-        ctx.fillStyle = color;
-        ctx.lineWidth = 3;
-
-        // ドリル円
-        ctx.beginPath();
-        ctx.arc(x, y, Math.max(radius, 4), 0, 2 * Math.PI);
-        ctx.stroke();
-
-        // 十字レティクル
+        ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(x, y, Math.max(radius, 4), 0, 2 * Math.PI); ctx.stroke();
         const len = 25;
         ctx.beginPath();
-        ctx.moveTo(x - len, y);
-        ctx.lineTo(x + len, y);
-        ctx.moveTo(x, y - len);
-        ctx.lineTo(x, y + len);
+        ctx.moveTo(x - len, y); ctx.lineTo(x + len, y);
+        ctx.moveTo(x, y - len); ctx.lineTo(x, y + len);
         ctx.stroke();
-
-        // 中心点
-        ctx.beginPath();
-        ctx.arc(x, y, 3, 0, 2 * Math.PI);
-        ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, 3, 0, 2 * Math.PI); ctx.fill();
     }
 
     function getHomography(src, dst) {
         let A = [];
         for (let i = 0; i < 4; i++) {
-            let x = src[i].x, y = src[i].y;
-            let u = dst[i].x, v = dst[i].y;
+            let x = src[i].x, y = src[i].y, u = dst[i].x, v = dst[i].y;
             A.push([-x, -y, -1, 0, 0, 0, x * u, y * u, u]);
             A.push([0, 0, 0, -x, -y, -1, x * v, y * v, v]);
         }
         let B = [];
-        for(let i=0; i<8; i++) {
-            B.push(-A[i][8]);
-            A[i] = A[i].slice(0, 8);
-        }
+        for(let i=0; i<8; i++) { B.push(-A[i][8]); A[i] = A[i].slice(0, 8); }
         let h = solveLinearSystem(A, B);
         h.push(1);
         return h;
@@ -338,15 +263,10 @@
         let n = B.length;
         for (let i = 0; i < n; i++) {
             let max = i;
+            for (let j = i + 1; j < n; j++) if (Math.abs(A[j][i]) > Math.abs(A[max][i])) max = j;
+            [A[i], A[max]] = [A[max], A[i]]; [B[i], B[max]] = [B[max], B[i]];
             for (let j = i + 1; j < n; j++) {
-                if (Math.abs(A[j][i]) > Math.abs(A[max][i])) max = j;
-            }
-            [A[i], A[max]] = [A[max], A[i]];
-            [B[i], B[max]] = [B[max], B[i]];
-
-            for (let j = i + 1; j < n; j++) {
-                let factor = A[j][i] / A[i][i];
-                B[j] -= factor * B[i];
+                let factor = A[j][i] / A[i][i]; B[j] -= factor * B[i];
                 for (let k = i; k < n; k++) A[j][k] -= factor * A[i][k];
             }
         }
