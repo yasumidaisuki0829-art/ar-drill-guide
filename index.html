@@ -287,7 +287,7 @@
 
     const processCanvas = document.createElement('canvas');
     const processCtx = processCanvas.getContext('2d');
-    const PROCESS_WIDTH = 640;
+    const PROCESS_WIDTH = 1280;
     let processHeight = 480;
 
     let isProcessing = false;
@@ -329,8 +329,16 @@
         const selectedDeviceId = cameraSelect.value;
         const constraints = {
             audio: false,
-            video: selectedDeviceId ? { deviceId: { exact: selectedDeviceId } } : { facingMode: "environment" }
-        };
+    video: {
+        ...(selectedDeviceId
+            ? { deviceId: { exact: selectedDeviceId } }
+            : { facingMode: { ideal: "environment" } }),
+
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        frameRate: { ideal: 30 }
+    }
+};
 
         try {
             const stream = await navigator.mediaDevices.getUserMedia(constraints);
